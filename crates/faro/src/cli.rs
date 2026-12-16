@@ -33,6 +33,13 @@ pub struct Cli {
     )]
     pub data_dir: Option<PathBuf>,
 
+    /// Make every connection through this HTTP proxy (CONNECT), e.g. one in
+    /// front of Tor: `http://127.0.0.1:8118`. Signal, attachments, link
+    /// previews, update checks and remote transcription all use it; nothing
+    /// falls back to a direct connection. faro won't start if it isn't valid.
+    #[arg(long, env = "FARO_PROXY", global = true, value_name = "URL")]
+    pub proxy: Option<String>,
+
     /// How to draw emoji. `compatible` draws emoji whose width depends on the
     /// terminal (❤️, 👍🏽, 🧗‍♀️…) in a simpler form every terminal agrees on, for
     /// mosh and other terminals that misalign them; `auto` does so when faro

@@ -1812,3 +1812,11 @@ A developer friend of the owner tried getfaro.dev; the owner agreed with all of 
 - **Linear mode:** `/group` (`/g`) in an open group: `members`, `remove|ban|unban|admin|unadmin|approve|deny <name or ID>`, `announce on|off`, `info admins|all`, `add admins|all`, `link off|open|approval|reset`. A name must match exactly one member; IDs always work and are what scripts should use. This is the interface a moderation script drives through stdin.
 - **Moving to presage main (+#448):** contacts come only from the storage service now (presage #518 dropped asking the phone); the phone is still asked for its blocklist.
 - **Judgement:** no TUI surface yet (palette entries, member list with roles); presage's store keeps no banned list or announcements-only flag yet, so faro can't show them.
+
+### D181. Every connection through one proxy (Tor-only operation, 2026-12-16)
+
+- **Decision:** `--proxy http://IP:PORT` (`FARO_PROXY`) sets a process-wide proxy in libsignal-service (`proxy::set`) before anything connects. libsignal-service uses it for HTTP and websockets (reqwest), gRPC (a CONNECT connector under tonic's TLS) and CDSI (libsignal-net `ProxyOnly`, names resolved by the proxy); presage's link-preview client, faro's update check and remote transcription (`curl --proxy`) use it too. There is no fallback to a direct connection.
+- **No local DNS:** target names go to the proxy unresolved, and the proxy must be an IP literal (a name is refused at startup), so nothing is ever looked up locally.
+- **Only HTTP CONNECT** for now (e.g. privoxy in front of Tor): no new dependencies. SOCKS (`socks5h`) would need reqwest's `socks` feature.
+- **Enforcement is the system's job:** tested on OpenBSD with pf allowing the faro user nothing but the proxy, and pflog empty through connect, storage, group server, sending, receiving and group changes.
+- **Judgement:** CLI/env only, no config-file setting yet; once set, a proxy can't be changed or removed for the life of the process.

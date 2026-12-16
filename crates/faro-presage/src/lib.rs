@@ -56,6 +56,19 @@ impl From<presage::Error<SqliteStoreError>> for Error {
     }
 }
 
+/// Send every connection through `url` (an `http://host:port` proxy), from
+/// now on and for the rest of the process. Set before linking or starting.
+pub fn use_proxy(url: &str) -> Result<(), presage::libsignal_service::proxy::ProxyError> {
+    use presage::libsignal_service::proxy;
+    proxy::set(proxy::Proxy::parse(url)?)
+}
+
+/// The proxy set by [`use_proxy`], for faro's own connections (update checks,
+/// remote transcription).
+pub fn proxy_url() -> Option<String> {
+    presage::libsignal_service::proxy::get().map(|p| p.url().to_string())
+}
+
 /// presage's database file inside faro's data directory.
 pub fn store_file(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join("presage.db")
