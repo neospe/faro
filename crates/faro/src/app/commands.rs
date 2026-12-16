@@ -641,7 +641,8 @@ async fn execute<B: Backend>(
         | Command::RespondMessageRequest { .. }
         | Command::PurgeExpired(_)
         | Command::ListDevices
-        | Command::UnlinkDevice { .. }) => other,
+        | Command::UnlinkDevice { .. }
+        | Command::AdministerGroup { .. }) => other,
     };
     shared::execute(backend, command).await
 }

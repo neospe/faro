@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use faro_core::backend::{
     Account, Backend, BackendError, BackendEvent, BackendEvents, Capabilities, Capability,
-    EVENT_CHANNEL_CAPACITY, IdentityUpdate, MessageRequestAction, OutgoingEdit, OutgoingMessage,
-    ReactionChange, Result,
+    EVENT_CHANNEL_CAPACITY, GroupAdmin, IdentityUpdate, InviteLink, MessageRequestAction,
+    OutgoingEdit, OutgoingMessage, ReactionChange, Result,
 };
 use faro_core::domain::{
     AttachmentRef, ConnectionState, Contact, ConversationId, DeliveryStatus, Direction, Group,
@@ -22,6 +22,7 @@ use presage::libsignal_service::prelude::ServiceError;
 use presage::libsignal_service::protocol::{DeviceId, IdentityKeyStore as _, ProtocolAddress};
 use presage::libsignal_service::session_store::SessionStoreExt as _;
 use presage::libsignal_service::zkgroup::profiles::ProfileKey;
+use presage::manager::GroupEdit;
 use presage::model::messages::Received;
 use presage::proto::SyncMessage;
 use presage::store::{ContentsStore as _, Store as _, Thread};
@@ -106,6 +107,40 @@ fn now_millis() -> u64 {
         .ok()
         .and_then(|d| u64::try_from(d.as_millis()).ok())
         .unwrap_or(0)
+}
+
+/// presage's form of an administrator's change. Changes about a member who
+/// can only be one by ACI are `NotFound` for a PNI.
+fn group_edit(change: GroupAdmin) -> Result<GroupEdit> {
+    use presage::libsignal_service::groups_v2::AccessRequired;
+    let aci = |id: ServiceId| match convert::signal_id(id) {
+        presage::libsignal_service::protocol::ServiceId::Aci(aci) => Ok(aci),
+        presage::libsignal_service::protocol::ServiceId::Pni(_) => Err(BackendError::NotFound),
+    };
+    let admins_only = |on: bool| {
+        if on {
+            AccessRequired::Administrator
+        } else {
+            AccessRequired::Member
+        }
+    };
+    Ok(match change {
+        GroupAdmin::Remove(id) => GroupEdit::RemoveMember(aci(id)?),
+        GroupAdmin::Ban(id) => GroupEdit::Ban(convert::signal_id(id)),
+        GroupAdmin::Unban(id) => GroupEdit::Unban(convert::signal_id(id)),
+        GroupAdmin::SetAdmin(id, admin) => GroupEdit::SetAdmin(aci(id)?, admin),
+        GroupAdmin::Approve(id) => GroupEdit::ApproveRequest(aci(id)?),
+        GroupAdmin::Deny(id) => GroupEdit::DenyRequest(aci(id)?),
+        GroupAdmin::AnnouncementsOnly(on) => GroupEdit::AnnouncementsOnly(on),
+        GroupAdmin::InfoAdminsOnly(on) => GroupEdit::AttributesAccess(admins_only(on)),
+        GroupAdmin::AddAdminsOnly(on) => GroupEdit::MembersAccess(admins_only(on)),
+        GroupAdmin::InviteLink(link) => GroupEdit::InviteLinkAccess(match link {
+            InviteLink::Off => AccessRequired::Unsatisfiable,
+            InviteLink::Open => AccessRequired::Any,
+            InviteLink::Approval => AccessRequired::Administrator,
+        }),
+        GroupAdmin::ResetInviteLink => GroupEdit::ResetInviteLink,
+    })
 }
 
 #[expect(
@@ -399,7 +434,6 @@ impl PresageBackend {
 
     /// Write what the storage service said into presage's store, so names
     /// and profile keys are there at the next start, before the network.
-    /// Again after each contact sync from the phone, which overwrites names.
     async fn keep_stored_contacts(&self) {
         let stored = self.stored.borrow().clone();
         let mut store = self.manager.store().clone();
@@ -490,17 +524,12 @@ impl PresageBackend {
 
     /// Fetch missing profiles in the background and announce the contacts
     /// that got one, so startup never waits for the network.
-    /// Ask the phone to send its contacts, as Signal's desktop apps do once
-    /// linked; they arrive later as `Received::Contacts`. In the
-    /// background, so receiving never waits on it.
-    fn request_contacts(&self) {
+    /// Ask the phone for its blocklist. Contacts come from the storage
+    /// service now (`sync_stored_contacts`): presage no longer asks the
+    /// phone for them. In the background, so receiving never waits on it.
+    fn request_blocklist(&self) {
         let backend = self.clone();
-        let mut manager = self.manager.clone();
         tokio::task::spawn_local(async move {
-            match Box::pin(manager.request_contacts()).await {
-                Ok(()) => tracing::info!("asked the phone for its contacts"),
-                Err(error) => tracing::warn!(%error, "asking the phone for its contacts failed"),
-            }
             let mut sync = convert::request_blocked_sync();
             sync.padding = SyncMessage::with_padding(&mut rand::rng()).padding;
             if let Err(error) = backend
@@ -764,6 +793,7 @@ impl Backend for PresageBackend {
             .with(Capability::DeleteForEveryone)
             .with(Capability::Attachments)
             .with(Capability::Pictures)
+            .with(Capability::GroupAdmin)
     }
 
     fn whoami(&self) -> impl Future<Output = Result<Account>> {
@@ -952,6 +982,22 @@ impl Backend for PresageBackend {
             }
         }
         Ok(timers)
+    }
+
+    async fn administer_group(&self, group: GroupId, change: GroupAdmin) -> Result<()> {
+        let key = self
+            .groups
+            .borrow()
+            .get(&group)
+            .map(|g| g.key)
+            .ok_or(BackendError::NotFound)?;
+        let edit = group_edit(change)?;
+        let mut manager = self.manager.clone();
+        Box::pin(manager.change_group(&key, edit))
+            .await
+            .map_err(|error| backend_error(&error))?;
+        tracing::info!(%group, ?change, "changed the group");
+        Ok(())
     }
 
     async fn set_disappearing_timer(
@@ -1373,40 +1419,13 @@ async fn on_received(
             tracing::debug!("caught up with queued messages");
             if !seen.asked_for_contacts {
                 seen.asked_for_contacts = true;
-                backend.request_contacts();
+                backend.request_blocklist();
                 backend.sync_stored_contacts();
             }
             true
         }
         Received::DecryptionError(_) => {
             tracing::warn!("a message couldn't be decrypted");
-            true
-        }
-        Received::Contacts => {
-            tracing::info!("contacts synced from the phone");
-            backend.keep_stored_contacts().await;
-            let Ok(contacts) = backend.contacts().await else {
-                return true;
-            };
-            for contact in contacts {
-                let id = contact.service_id;
-                seen.people.insert(id);
-                if events
-                    .send(BackendEvent::ContactUpdated(contact))
-                    .await
-                    .is_err()
-                {
-                    return false;
-                }
-                if let Some(update) = backend.identity_update(id).await
-                    && events
-                        .send(BackendEvent::IdentityUpdated(update))
-                        .await
-                        .is_err()
-                {
-                    return false;
-                }
-            }
             true
         }
         Received::Content(content) => {

@@ -77,6 +77,17 @@ pub async fn execute<B: Backend>(backend: &B, command: Command) -> Option<AppEve
             }
             AppEvent::DeviceUnlinked { id, name, result }
         }
+        Command::AdministerGroup { group, change } => {
+            let result = backend.administer_group(group, change).await;
+            if let Err(error) = &result {
+                tracing::warn!(%error, %group, ?change, "changing the group failed");
+            }
+            AppEvent::GroupAdministered {
+                group,
+                change,
+                result,
+            }
+        }
         command @ (Command::Fetch { .. }
         | Command::Transcribe { .. }
         | Command::FetchPicture(_)
@@ -142,6 +153,7 @@ async fn execute_quiet<B: Backend>(backend: &B, command: Command) {
         | Command::Edit { .. }
         | Command::DeleteForEveryone { .. }
         | Command::ListDevices
-        | Command::UnlinkDevice { .. } => {}
+        | Command::UnlinkDevice { .. }
+        | Command::AdministerGroup { .. } => {}
     }
 }

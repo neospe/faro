@@ -9,14 +9,14 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use faro_core::backend::BackendEvent;
+use faro_core::backend::{BackendEvent, Capability, GroupAdmin, InviteLink};
 use faro_core::domain::{
-    AttachmentRef, BodyPart, ConnectionState, ConversationId, DeliveryStatus, Direction, Message,
-    MessageRef, Timestamp, mention_parts,
+    AttachmentRef, BodyPart, ConnectionState, ConversationId, DeliveryStatus, Direction, GroupId,
+    Message, MessageRef, ServiceId, Timestamp, mention_parts,
 };
 use jiff::tz::TimeZone;
 
-use super::event::{AppEvent, Effect};
+use super::event::{AppEvent, Command, Effect};
 use super::input::Input;
 use super::keymap::Action;
 use super::slash;
@@ -496,8 +496,141 @@ pub fn format_help() -> Vec<String> {
         "  /pin, /unpin     Pin or unpin the active chat".to_owned(),
         "  /archive         Archive the active chat".to_owned(),
         "  /status          Show active chat and connection status".to_owned(),
+        "  /group ...       Administer the active group (/group help)".to_owned(),
         "  /quit            Quit faro".to_owned(),
     ]
+}
+
+fn format_group_help() -> Vec<String> {
+    vec![
+        "* Group commands (active group; <who> is a member's name or a Signal ID):".to_owned(),
+        "  /group members                 List members with their IDs".to_owned(),
+        "  /group remove|ban|unban <who>  Remove, ban or unban".to_owned(),
+        "  /group admin|unadmin <who>     Give or take administrator".to_owned(),
+        "  /group approve|deny <who>      Answer a request to join".to_owned(),
+        "  /group announce on|off         Only administrators send messages".to_owned(),
+        "  /group info admins|all         Who changes title, description, picture".to_owned(),
+        "  /group add admins|all          Who adds members".to_owned(),
+        "  /group link off|open|approval|reset".to_owned(),
+    ]
+}
+
+/// A member by Signal ID, or by name (case-insensitive) when exactly one
+/// member goes by it.
+fn resolve_member(state: &State, group: GroupId, who: &str) -> Result<ServiceId, String> {
+    if let Ok(id) = who.parse::<ServiceId>() {
+        return Ok(id);
+    }
+    let wanted = who.to_lowercase();
+    let members = state
+        .groups
+        .get(&group)
+        .map(|g| g.members.as_slice())
+        .unwrap_or_default();
+    let matches: Vec<ServiceId> = members
+        .iter()
+        .copied()
+        .filter(|&id| {
+            state
+                .base_name(id)
+                .is_some_and(|name| name.to_lowercase() == wanted)
+        })
+        .collect();
+    match matches.as_slice() {
+        [id] => Ok(*id),
+        [] => Err(format!(
+            "No member called \"{}\" (use /group members, or give their ID)",
+            clean_one_line(state, who)
+        )),
+        _ => Err(format!(
+            "More than one member called \"{}\": give their ID (/group members)",
+            clean_one_line(state, who)
+        )),
+    }
+}
+
+/// `/group <sub> [arg]` as a change, or what to print instead.
+fn parse_group_admin(state: &State, group: GroupId, arg: &str) -> Result<GroupAdmin, String> {
+    let (sub, rest) = arg
+        .split_once(char::is_whitespace)
+        .map_or((arg, ""), |(s, r)| (s, r.trim()));
+    let who = || {
+        if rest.is_empty() {
+            Err(format!("Usage: /group {sub} <name or ID>"))
+        } else {
+            resolve_member(state, group, rest)
+        }
+    };
+    let switch = |on: &str, off: &str| match rest {
+        r if r == on => Ok(true),
+        r if r == off => Ok(false),
+        _ => Err(format!("Usage: /group {sub} {on}|{off}")),
+    };
+    Ok(match sub.to_ascii_lowercase().as_str() {
+        "remove" | "kick" => GroupAdmin::Remove(who()?),
+        "ban" => GroupAdmin::Ban(who()?),
+        "unban" => GroupAdmin::Unban(who()?),
+        "admin" => GroupAdmin::SetAdmin(who()?, true),
+        "unadmin" => GroupAdmin::SetAdmin(who()?, false),
+        "approve" => GroupAdmin::Approve(who()?),
+        "deny" => GroupAdmin::Deny(who()?),
+        "announce" => GroupAdmin::AnnouncementsOnly(switch("on", "off")?),
+        "info" => GroupAdmin::InfoAdminsOnly(switch("admins", "all")?),
+        "add" => GroupAdmin::AddAdminsOnly(switch("admins", "all")?),
+        "link" => match rest {
+            "off" => GroupAdmin::InviteLink(InviteLink::Off),
+            "open" => GroupAdmin::InviteLink(InviteLink::Open),
+            "approval" => GroupAdmin::InviteLink(InviteLink::Approval),
+            "reset" => GroupAdmin::ResetInviteLink,
+            _ => return Err("Usage: /group link off|open|approval|reset".to_owned()),
+        },
+        _ => {
+            return Err(format!(
+                "Unknown group command \"{}\" (/group help)",
+                clean_one_line(state, sub)
+            ));
+        }
+    })
+}
+
+/// `/group`: lines to print, and the change to make if any.
+fn group_command(state: &State, arg: &str) -> (Option<Command>, Vec<String>) {
+    let Some(ConversationId::Group(group)) = state.open.as_ref().map(|o| o.id) else {
+        return (None, vec!["* Open a group first (/chat <name>)".to_owned()]);
+    };
+    if arg.is_empty() || arg.eq_ignore_ascii_case("help") {
+        return (None, format_group_help());
+    }
+    if arg.eq_ignore_ascii_case("members") {
+        let mut lines = vec!["* Members:".to_owned()];
+        let members = state
+            .groups
+            .get(&group)
+            .map(|g| g.members.as_slice())
+            .unwrap_or_default();
+        lines.extend(
+            members
+                .iter()
+                .map(|&id| format!("  {}  {id}", clean_one_line(state, &state.person_name(id)))),
+        );
+        return (None, lines);
+    }
+    if !state.capabilities.supports(Capability::GroupAdmin) {
+        return (
+            None,
+            vec!["* This backend can't administer groups".to_owned()],
+        );
+    }
+    match parse_group_admin(state, group, arg) {
+        Ok(change) => {
+            let what = update::describe_group_admin(state, change);
+            (
+                Some(Command::AdministerGroup { group, change }),
+                vec![format!("* Asking the server to {what}…")],
+            )
+        }
+        Err(message) => (None, vec![format!("* {message}")]),
+    }
 }
 
 /// Take and format any pending notice on `state`.
@@ -783,6 +916,12 @@ pub fn handle_line(
                         "* You removed reaction from {author} ({target_time})"
                     ));
                 }
+            }
+            "group" | "g" => {
+                let (command, out) = group_command(state, arg);
+                effects.extend(command.map(Effect::Backend));
+                lines.extend(out);
+                return (effects, lines);
             }
             "quit" | "q" | "exit" => {
                 effects.extend(navigation::on_action(state, Action::Quit));

@@ -364,7 +364,8 @@ async fn command_task(
             | Command::RespondMessageRequest { .. }
             | Command::PurgeExpired(_)
             | Command::ListDevices
-            | Command::UnlinkDevice { .. }) => commands::execute(&backend, command).await,
+            | Command::UnlinkDevice { .. }
+            | Command::AdministerGroup { .. }) => commands::execute(&backend, command).await,
         };
         if let Some(event) = event
             && results.send(event).is_err()

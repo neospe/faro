@@ -12,11 +12,11 @@ use std::path::PathBuf;
 use tokio::sync::mpsc;
 
 use crate::domain::{
-    AttachmentRef, Contact, ConversationId, Group, LinkedDevice, Mention, MessageBody, MessageRef,
-    PhoneNumber, Quote, ServiceId, Timestamp, TypingState, VerificationState,
+    AttachmentRef, Contact, ConversationId, Group, GroupId, LinkedDevice, Mention, MessageBody,
+    MessageRef, PhoneNumber, Quote, ServiceId, Timestamp, TypingState, VerificationState,
 };
 pub use error::BackendError;
-pub use event::{BackendEvent, MessageRequestAction};
+pub use event::{BackendEvent, GroupAdmin, InviteLink, MessageRequestAction};
 
 pub type Result<T, E = BackendError> = std::result::Result<T, E>;
 
@@ -105,6 +105,17 @@ pub trait Backend {
     ) -> impl Future<Output = Result<()>> {
         let _ = (conversation, action);
         std::future::ready(Ok(()))
+    }
+
+    /// Change a group as its administrator ([`Capability::GroupAdmin`]): the
+    /// server checks the right to, and members are told.
+    fn administer_group(
+        &self,
+        group: GroupId,
+        change: GroupAdmin,
+    ) -> impl Future<Output = Result<()>> {
+        let _ = (group, change);
+        std::future::ready(Err(BackendError::Unsupported(Capability::GroupAdmin)))
     }
 
     /// Delete expired messages from the backend's own storage (`presage.db`)
@@ -267,14 +278,17 @@ pub enum Capability {
     Attachments,
     /// Profile and group pictures ([`Backend::fetch_picture`], D160).
     Pictures,
+    /// Changing groups as their administrator ([`Backend::administer_group`]).
+    GroupAdmin,
 }
 
 impl Capability {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Edit,
         Self::DeleteForEveryone,
         Self::Attachments,
         Self::Pictures,
+        Self::GroupAdmin,
     ];
 
     const fn bit(self) -> u8 {
@@ -283,6 +297,7 @@ impl Capability {
             Self::DeleteForEveryone => 1 << 1,
             Self::Attachments => 1 << 2,
             Self::Pictures => 1 << 3,
+            Self::GroupAdmin => 1 << 4,
         }
     }
 }

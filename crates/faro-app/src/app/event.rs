@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 
 use faro_core::backend::{
-    BackendError, BackendEvent, MessageRequestAction, OutgoingEdit, OutgoingMessage, ReactionChange,
+    BackendError, BackendEvent, GroupAdmin, MessageRequestAction, OutgoingEdit, OutgoingMessage,
+    ReactionChange,
 };
 use faro_core::clipboard::ReadError;
 use faro_core::config::{SettingEdit, Voice};
 use faro_core::domain::{
-    AttachmentRef, ConversationId, LinkedDevice, Message, MessageBody, MessageRef, ServiceId,
-    Timestamp, TranscriptSource, TypingState, VerificationState,
+    AttachmentRef, ConversationId, GroupId, LinkedDevice, Message, MessageBody, MessageRef,
+    ServiceId, Timestamp, TranscriptSource, TypingState, VerificationState,
 };
 use faro_core::store::{ConversationState, ConversationSummary, RecipientReceipt, SearchHit};
 
@@ -88,6 +89,13 @@ pub enum AppEvent {
     DeviceUnlinked {
         id: u32,
         name: String,
+        result: Result<(), BackendError>,
+    },
+    /// An administrator's change to a group went through, or didn't
+    /// (`Command::AdministerGroup`).
+    GroupAdministered {
+        group: GroupId,
+        change: GroupAdmin,
         result: Result<(), BackendError>,
     },
     /// An attachment finished downloading (or failed) (D75).
@@ -468,6 +476,9 @@ pub enum Command {
     /// Unlink a device (`id`) from this account. Answered with
     /// `AppEvent::DeviceUnlinked`.
     UnlinkDevice { id: u32, name: String },
+    /// Change a group as its administrator. Answered with
+    /// `AppEvent::GroupAdministered`.
+    AdministerGroup { group: GroupId, change: GroupAdmin },
 }
 
 /// Off-tty clipboard step after `Tty` has let go of `stdin`.

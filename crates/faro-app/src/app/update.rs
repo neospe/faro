@@ -74,6 +74,7 @@ pub fn affects_view(event: &AppEvent) -> bool {
         | AppEvent::DeleteResult { .. }
         | AppEvent::DevicesListed(_)
         | AppEvent::DeviceUnlinked { .. }
+        | AppEvent::GroupAdministered { .. }
         | AppEvent::Fetched { .. }
         | AppEvent::LongTextFetched { .. }
         | AppEvent::SavedToDownloads(_)
@@ -187,6 +188,11 @@ fn route(state: &mut State, event: AppEvent) -> Vec<Effect> {
         AppEvent::DeviceUnlinked { id, name, result } => {
             on_device_unlinked(state, id, &name, result)
         }
+        AppEvent::GroupAdministered {
+            group,
+            change,
+            result,
+        } => on_group_administered(state, group, change, result),
         AppEvent::ReactResult {
             conversation,
             target,
@@ -271,6 +277,45 @@ fn notice_err<E: std::fmt::Display>(
         state.notice = Some(Notice::error(format!("{prefix}: {error}")));
     }
     vec![]
+}
+
+fn on_group_administered(
+    state: &mut State,
+    group: faro_core::domain::GroupId,
+    change: faro_core::backend::GroupAdmin,
+    result: Result<(), faro_core::backend::BackendError>,
+) -> Vec<Effect> {
+    let title = state.conversation_title(faro_core::domain::ConversationId::Group(group));
+    let what = describe_group_admin(state, change);
+    state.notice = Some(match result {
+        Ok(()) => Notice::info(format!("{title}: {what}")),
+        Err(error) => Notice::error(format!("{title}: couldn't {what}: {error}")),
+    });
+    vec![]
+}
+
+/// An administrator's change in words, as the transcript and notices show it.
+pub fn describe_group_admin(state: &State, change: faro_core::backend::GroupAdmin) -> String {
+    use faro_core::backend::{GroupAdmin, InviteLink};
+    let on_off = |on: bool| if on { "on" } else { "off" };
+    match change {
+        GroupAdmin::Remove(id) => format!("remove {}", state.person_name(id)),
+        GroupAdmin::Ban(id) => format!("ban {}", state.person_name(id)),
+        GroupAdmin::Unban(id) => format!("unban {}", state.person_name(id)),
+        GroupAdmin::SetAdmin(id, true) => format!("make {} an admin", state.person_name(id)),
+        GroupAdmin::SetAdmin(id, false) => format!("take admin from {}", state.person_name(id)),
+        GroupAdmin::Approve(id) => format!("approve {}", state.person_name(id)),
+        GroupAdmin::Deny(id) => format!("deny {}", state.person_name(id)),
+        GroupAdmin::AnnouncementsOnly(on) => format!("turn admins-only messages {}", on_off(on)),
+        GroupAdmin::InfoAdminsOnly(on) => format!("turn admins-only group info {}", on_off(on)),
+        GroupAdmin::AddAdminsOnly(on) => format!("turn admins-only adding {}", on_off(on)),
+        GroupAdmin::InviteLink(InviteLink::Off) => "turn the invite link off".to_owned(),
+        GroupAdmin::InviteLink(InviteLink::Open) => "open the invite link".to_owned(),
+        GroupAdmin::InviteLink(InviteLink::Approval) => {
+            "set the invite link to need approval".to_owned()
+        }
+        GroupAdmin::ResetInviteLink => "reset the invite link".to_owned(),
+    }
 }
 
 fn on_device_unlinked(

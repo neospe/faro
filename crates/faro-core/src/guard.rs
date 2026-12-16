@@ -29,8 +29,8 @@ use tokio::sync::mpsc;
 
 use crate::backend::{
     Account, Backend, BackendError, BackendEvent, BackendEvents, Capabilities,
-    EVENT_CHANNEL_CAPACITY, IdentityUpdate, MessageRequestAction, OutgoingEdit, OutgoingMessage,
-    ReactionChange, Result,
+    EVENT_CHANNEL_CAPACITY, GroupAdmin, IdentityUpdate, MessageRequestAction, OutgoingEdit,
+    OutgoingMessage, ReactionChange, Result,
 };
 use crate::domain::{
     AttachmentRef, Contact, ConversationId, Group, GroupId, LinkedDevice, MessageRef, ServiceId,
@@ -328,6 +328,11 @@ impl<B: Backend> Backend for Guarded<B> {
         self.inner
             .respond_message_request(conversation, action)
             .await
+    }
+
+    async fn administer_group(&self, group: GroupId, change: GroupAdmin) -> Result<()> {
+        self.shared.check(ConversationId::Group(group))?;
+        self.inner.administer_group(group, change).await
     }
 
     async fn purge_expired(&self, messages: &[(ConversationId, MessageRef)]) -> Result<()> {

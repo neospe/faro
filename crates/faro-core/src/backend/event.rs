@@ -4,6 +4,37 @@ use crate::domain::{
     MessageRef, ServiceId, Timestamp, TypingState,
 };
 
+/// Who an invite link lets in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InviteLink {
+    Off,
+    /// Anyone with the link joins.
+    Open,
+    /// Anyone with the link asks; administrators approve.
+    Approval,
+}
+
+/// A change an administrator makes to a group ([`super::Backend::administer_group`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupAdmin {
+    Remove(ServiceId),
+    /// Removes them, as member, invitee or requester, and keeps them out.
+    Ban(ServiceId),
+    Unban(ServiceId),
+    SetAdmin(ServiceId, bool),
+    Approve(ServiceId),
+    Deny(ServiceId),
+    /// Only administrators send messages.
+    AnnouncementsOnly(bool),
+    /// Only administrators change the title, description, picture and timer.
+    InfoAdminsOnly(bool),
+    /// Only administrators add members.
+    AddAdminsOnly(bool),
+    InviteLink(InviteLink),
+    /// A new link; the old one stops working.
+    ResetInviteLink,
+}
+
 /// An action taken on a message-request or conversation block state (D176).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageRequestAction {
