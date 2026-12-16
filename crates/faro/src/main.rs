@@ -29,6 +29,10 @@ use faro_core::store::{Profile, Store};
 )]
 fn main() -> anyhow::Result<()> {
     let invocation = cli::Invocation::parse();
+    // Before anything can connect.
+    if let Some(url) = &invocation.cli.proxy {
+        faro_presage::use_proxy(url).with_context(|| format!("using the proxy {url}"))?;
+    }
     let demo = match &invocation.cli.command {
         Some(cli::Command::Demo(args)) => Some(args.clone()),
         Some(

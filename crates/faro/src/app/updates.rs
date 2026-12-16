@@ -53,7 +53,11 @@ async fn latest() -> Result<Release, String> {
         )]
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
-    let client = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder();
+    if let Some(url) = faro_presage::proxy_url() {
+        builder = builder.proxy(reqwest::Proxy::all(&url).map_err(|e| format!("proxy: {e}"))?);
+    }
+    let client = builder
         .user_agent(concat!("faro/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(20))
         .build()

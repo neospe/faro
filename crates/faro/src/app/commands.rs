@@ -502,6 +502,9 @@ async fn transcribe_remote(
     .map_err(|e| format!("transcription setup task: {e}"))??;
     let mut args = vec![
         "-sS".to_owned(),
+        // faro's proxy, or explicitly none (curl's proxy variables don't apply).
+        "--proxy".to_owned(),
+        faro_presage::proxy_url().unwrap_or_default(),
         "--fail-with-body".to_owned(),
         "--max-time".to_owned(),
         timeout_secs.to_string(),

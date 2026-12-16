@@ -16,8 +16,9 @@ faro-core.workspace = true
 flate2 = "1.1"
 futures = "0.3"
 hkdf = "0.13"
-presage = { git = "https://github.com/whisperfish/presage", rev = "81815abf15f7c7efe476f7476481a86171cd2e40" }
-presage-store-sqlite = { git = "https://github.com/whisperfish/presage", rev = "81815abf15f7c7efe476f7476481a86171cd2e40" }
+# Temporary: presage with proxy support (neospe/presage tor-proxy) until it is merged.
+presage = { git = "https://github.com/neospe/presage", rev = "8782751c0fdab839cabd4d8b6aee51aeb6e2d565" }
+presage-store-sqlite = { git = "https://github.com/neospe/presage", rev = "8782751c0fdab839cabd4d8b6aee51aeb6e2d565" }
 prost = "0.14"
 # The same version libsignal-service uses, for padding sync messages.
 rand = "0.9"
