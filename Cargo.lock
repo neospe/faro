@@ -2834,6 +2834,7 @@ dependencies = [
 [[package]]
 name = "libsignal-service"
 version = "0.1.0"
+source = "git+https://github.com/neospe/libsignal-service-rs?rev=da76da6d3ee12914835d5c7bee0c8ac05210bbe5#da76da6d3ee12914835d5c7bee0c8ac05210bbe5"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -3812,6 +3813,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 [[package]]
 name = "presage"
 version = "0.8.0-dev"
+source = "git+https://github.com/neospe/presage?rev=66920a6c7892af94619620e48efcf30123394407#66920a6c7892af94619620e48efcf30123394407"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3838,6 +3840,7 @@ dependencies = [
 [[package]]
 name = "presage-store-sqlite"
 version = "0.8.0-dev"
+source = "git+https://github.com/neospe/presage?rev=66920a6c7892af94619620e48efcf30123394407#66920a6c7892af94619620e48efcf30123394407"
 dependencies = [
  "async-trait",
  "bytes",

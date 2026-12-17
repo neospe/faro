@@ -70,12 +70,12 @@ libsqlite3-sys = { git = "https://github.com/whisperfish/rusqlite", rev = "2a42b
 # The fork's fixes (D151, D159) are upstream now (#504, #501); this is upstream
 # bd40cb49, which presage PR #448 builds on, plus group moderation builders.
 [patch."https://github.com/whisperfish/libsignal-service-rs"]
-libsignal-service = { path = "../libsignal-service-rs" }
+libsignal-service = { git = "https://github.com/neospe/libsignal-service-rs", rev = "da76da6d3ee12914835d5c7bee0c8ac05210bbe5" }
 
 # Group administration: presage PR #448 plus bans, announcements-only and permissions.
 [patch."https://github.com/whisperfish/presage"]
-presage = { path = "../presage/presage" }
-presage-store-sqlite = { path = "../presage/presage-store-sqlite" }
+presage = { git = "https://github.com/neospe/presage", rev = "66920a6c7892af94619620e48efcf30123394407" }
+presage-store-sqlite = { git = "https://github.com/neospe/presage", rev = "66920a6c7892af94619620e48efcf30123394407" }
 
 [profile.release]
 lto = "thin"
