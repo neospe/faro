@@ -297,19 +297,28 @@ mod tests {
         };
         store.save_group([1; 32], group).await.unwrap();
         store
-            .save_group_avatar([1; 32], &vec![1, 2, 3])
+            .save_group_avatar([1; 32], "groups/abc", &vec![1, 2, 3])
             .await
             .unwrap();
         store
-            .save_profile_avatar(person, key, &vec![4, 5])
+            .save_profile_avatar(person, key, "profiles/def", &vec![4, 5])
             .await
             .unwrap();
 
         let forgotten = forget_pictures(&file).await.unwrap();
         assert_eq!(forgotten.group_pictures, 1);
         assert_eq!(forgotten.profile_pictures, 1);
-        assert_eq!(store.group_avatar([1; 32]).await.unwrap(), None);
-        assert_eq!(store.profile_avatar(person, key).await.unwrap(), None);
+        assert_eq!(
+            store.group_avatar([1; 32], "groups/abc").await.unwrap(),
+            None
+        );
+        assert_eq!(
+            store
+                .profile_avatar(person, key, "profiles/def")
+                .await
+                .unwrap(),
+            None
+        );
         let kept = store
             .profile_key(&presage::libsignal_service::protocol::Aci::from(person).into())
             .await

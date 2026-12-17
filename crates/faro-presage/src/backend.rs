@@ -399,7 +399,6 @@ impl PresageBackend {
 
     /// Write what the storage service said into presage's store, so names
     /// and profile keys are there at the next start, before the network.
-    /// Again after each contact sync from the phone, which overwrites names.
     async fn keep_stored_contacts(&self) {
         let stored = self.stored.borrow().clone();
         let mut store = self.manager.store().clone();
@@ -490,17 +489,12 @@ impl PresageBackend {
 
     /// Fetch missing profiles in the background and announce the contacts
     /// that got one, so startup never waits for the network.
-    /// Ask the phone to send its contacts, as Signal's desktop apps do once
-    /// linked; they arrive later as `Received::Contacts`. In the
-    /// background, so receiving never waits on it.
-    fn request_contacts(&self) {
+    /// Ask the phone for its blocklist. Contacts come from the storage
+    /// service now (`sync_stored_contacts`): presage no longer asks the
+    /// phone for them. In the background, so receiving never waits on it.
+    fn request_blocklist(&self) {
         let backend = self.clone();
-        let mut manager = self.manager.clone();
         tokio::task::spawn_local(async move {
-            match Box::pin(manager.request_contacts()).await {
-                Ok(()) => tracing::info!("asked the phone for its contacts"),
-                Err(error) => tracing::warn!(%error, "asking the phone for its contacts failed"),
-            }
             let mut sync = convert::request_blocked_sync();
             sync.padding = SyncMessage::with_padding(&mut rand::rng()).padding;
             if let Err(error) = backend
@@ -1373,40 +1367,13 @@ async fn on_received(
             tracing::debug!("caught up with queued messages");
             if !seen.asked_for_contacts {
                 seen.asked_for_contacts = true;
-                backend.request_contacts();
+                backend.request_blocklist();
                 backend.sync_stored_contacts();
             }
             true
         }
         Received::DecryptionError(_) => {
             tracing::warn!("a message couldn't be decrypted");
-            true
-        }
-        Received::Contacts => {
-            tracing::info!("contacts synced from the phone");
-            backend.keep_stored_contacts().await;
-            let Ok(contacts) = backend.contacts().await else {
-                return true;
-            };
-            for contact in contacts {
-                let id = contact.service_id;
-                seen.people.insert(id);
-                if events
-                    .send(BackendEvent::ContactUpdated(contact))
-                    .await
-                    .is_err()
-                {
-                    return false;
-                }
-                if let Some(update) = backend.identity_update(id).await
-                    && events
-                        .send(BackendEvent::IdentityUpdated(update))
-                        .await
-                        .is_err()
-                {
-                    return false;
-                }
-            }
             true
         }
         Received::Content(content) => {
