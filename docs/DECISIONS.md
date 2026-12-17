@@ -1817,6 +1817,6 @@ A developer friend of the owner tried getfaro.dev; the owner agreed with all of 
 
 - **Decision:** `--proxy http://IP:PORT` (`FARO_PROXY`) sets a process-wide proxy in libsignal-service (`proxy::set`) before anything connects. libsignal-service uses it for HTTP and websockets (reqwest), gRPC (a CONNECT connector under tonic's TLS) and CDSI (libsignal-net `ProxyOnly`, names resolved by the proxy); presage's link-preview client, faro's update check and remote transcription (`curl --proxy`) use it too. There is no fallback to a direct connection.
 - **No local DNS:** target names go to the proxy unresolved, and the proxy must be an IP literal (a name is refused at startup), so nothing is ever looked up locally.
-- **Only HTTP CONNECT** for now (e.g. privoxy in front of Tor): no new dependencies. SOCKS (`socks5h`) would need reqwest's `socks` feature.
+- **Only HTTP CONNECT** for now (e.g. Tor's own `HTTPTunnelPort`): no new dependencies. SOCKS (`socks5h`) would need reqwest's `socks` feature.
 - **Enforcement is the system's job:** tested on OpenBSD with pf allowing the faro user nothing but the proxy, and pflog empty through connect, storage, group server, sending, receiving and group changes.
 - **Judgement:** CLI/env only, no config-file setting yet; once set, a proxy can't be changed or removed for the life of the process.
